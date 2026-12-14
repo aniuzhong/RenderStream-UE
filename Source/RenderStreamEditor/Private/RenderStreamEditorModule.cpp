@@ -49,6 +49,10 @@
 #include "DesktopPlatformModule.h"
 #include "IDesktopPlatform.h"
 
+#include "LevelEditor.h"
+#include "LevelEditorActions.h"
+#include "Framework/Commands/UICommandList.h"
+
 DEFINE_LOG_CATEGORY(LogRenderStreamEditor);
 
 #define LOCTEXT_NAMESPACE "RenderStreamEditor"
@@ -85,6 +89,9 @@ void FRenderStreamEditorModule::StartupModule()
 
         UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(
             this, &FRenderStreamEditorModule::RegisterToolBarButton));
+
+        UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(
+            this, &FRenderStreamEditorModule::RegisterSaveCommandOverrides));
     }
 
     FEditorDelegates::PostSaveExternalActors.AddRaw(this, &FRenderStreamEditorModule::OnPostSaveWorld);
@@ -122,6 +129,8 @@ void FRenderStreamEditorModule::ShutdownModule()
     FEditorDelegates::OnShutdownPostPackagesSaved.RemoveAll(this);
     if (GEditor)
         GEditor->OnBlueprintCompiled().RemoveAll(this);
+
+    RestoreSaveCommandOverrides();
 
     UnregisterSettings();
 
@@ -1001,6 +1010,61 @@ void FRenderStreamEditorModule::RegisterToolBarButton()
         INVTEXT("Package For RenderStream"),
         INVTEXT("Will build and package the project into an exe that can be used with RenderStream.")
     ));
+}
+
+void FRenderStreamEditorModule::RegisterSaveCommandOverrides()
+{
+    FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+    if (!LevelEditorModule)
+        return;
+
+    const TSharedRef<FUICommandList> CommandList = LevelEditorModule->GetGlobalLevelEditorActions();
+
+    auto WrapSaveCommand = [this, &CommandList](const TSharedPtr<FUICommandInfo>& Command)
+    {
+        if (!Command.IsValid())
+            return;
+
+        const FUIAction* ExistingAction = CommandList->GetActionForCommand(Command);
+        if (!ExistingAction)
+            return;
+
+        // Keep the original so ShutdownModule can restore it; the global command list outlives this module.
+        OriginalSaveActions.Emplace(Command, *ExistingAction);
+
+        // Copy the existing action so we preserve CanExecute/visibility, then chain schema regeneration
+        FUIAction WrappedAction = *ExistingAction;
+        const FExecuteAction OriginalExecute = WrappedAction.ExecuteAction;
+        WrappedAction.ExecuteAction = FExecuteAction::CreateLambda([this, OriginalExecute]()
+        {
+            if (OriginalExecute.IsBound())
+                OriginalExecute.Execute();
+
+            // Mark dirty so OnBeginFrame regenerates next tick, regardless of whether a package was written.
+            DirtyAssetMetadata = true;
+        });
+
+        CommandList->MapAction(Command, WrappedAction);
+    };
+
+    WrapSaveCommand(FLevelEditorCommands::Get().Save);
+    WrapSaveCommand(FLevelEditorCommands::Get().SaveAllLevels);
+}
+
+void FRenderStreamEditorModule::RestoreSaveCommandOverrides()
+{
+    FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+    if (LevelEditorModule)
+    {
+        const TSharedRef<FUICommandList> CommandList = LevelEditorModule->GetGlobalLevelEditorActions();
+        for (const TPair<TSharedPtr<FUICommandInfo>, FUIAction>& Original : OriginalSaveActions)
+        {
+            if (Original.Key.IsValid())
+                CommandList->MapAction(Original.Key, Original.Value);
+        }
+    }
+
+    OriginalSaveActions.Empty();
 }
 
 void FRenderStreamEditorModule::OnPostSaveWorldContext(UWorld* World, FObjectPostSaveContext context)

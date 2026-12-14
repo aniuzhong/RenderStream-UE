@@ -2,6 +2,7 @@
 
 #include "Core.h"
 #include "Modules/ModuleInterface.h"
+#include "Framework/Commands/UICommandList.h"
 
 class ULevel;
 class UWorld;
@@ -20,6 +21,8 @@ public:
 
     void RunPackageAndCopy();
     void RegisterToolBarButton();
+    void RegisterSaveCommandOverrides();
+    void RestoreSaveCommandOverrides();
 
 private:
     FString StreamName();
@@ -47,4 +50,6 @@ private:
 
     TWeakObjectPtr<UWorld> GameWorld;
     bool DirtyAssetMetadata = false;
+
+    TArray<TPair<TSharedPtr<FUICommandInfo>, FUIAction>> OriginalSaveActions;
 };
