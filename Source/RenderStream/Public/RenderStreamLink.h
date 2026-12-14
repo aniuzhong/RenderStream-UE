@@ -28,7 +28,7 @@ typedef uint64_t VkDeviceSize;
 typedef struct VkSemaphore_T* VkSemaphore;
 
 #define RS_PLUGIN_NAME "RenderStream-UE"
-#define RS_PLUGIN_VERSION "RS2.0-UE5.7-v1"
+#define RS_PLUGIN_VERSION "RS3.0-UE5.7-v1"
 
 class RenderStreamLink
 {
@@ -252,7 +252,8 @@ public:
         RS_PARAMETER_TEXT,
         RS_PARAMETER_EVENT,
         RS_PARAMETER_SKELETON,
-        RS_PARAMETER_LAST= RS_PARAMETER_SKELETON
+        RS_PARAMETER_ARRAY,
+        RS_PARAMETER_LAST= RS_PARAMETER_ARRAY
     };
 
     enum RemoteParameterDmxType
@@ -261,6 +262,20 @@ public:
         RS_DMX_8,
         RS_DMX_16_BE,
     };
+
+    enum RSColourSpace
+    {
+        RS_COLOUR_SPACE_UNKNOWN,
+        RS_COLOUR_SPACE_sRGBCurve,
+        // All colour spaces are linear by default
+        RS_COLOUR_SPACE_sRGB,
+        RS_COLOUR_SPACE_Rec2020,
+        RS_COLOUR_SPACE_ACES2065,
+        RS_COLOUR_SPACE_ACEScg,
+        RS_COLOUR_SPACE_P3D65,
+        RS_COLOUR_SPACE_P3DCI,
+    };
+    RENDERSTREAM_API static RSColourSpace GetWorkingColourSpace();
 
     static const char* ParamTypeToName(RemoteParameterType type);
 
@@ -303,6 +318,7 @@ public:
         int32_t dmxOffset; // DMX channel offset or auto (-1)
         RemoteParameterDmxType dmxType;
         uint32_t flags; // REMOTEPARAMETER_FLAGS
+        uint32_t nElements;
     } RemoteParameter;
 
     typedef struct
@@ -331,8 +347,12 @@ public:
         const char* engineVersion;
         const char* pluginVersion;
         const char* info;
+        RSColourSpace workingColourSpace;
         Channels channels;
         Scenes scenes;
+
+        // Set to the persistent level's scene index in Streaming Levels mode; -1 for Maps/None.
+        int32_t defaultSceneIndex;
     } Schema;
 
     typedef struct
@@ -343,8 +363,12 @@ public:
 
 #pragma pack(pop)
 
-#define RENDER_STREAM_VERSION_MAJOR 2
+#define RENDER_STREAM_VERSION_MAJOR 3
 #define RENDER_STREAM_VERSION_MINOR 0
+
+#define MIN_D3_VERSION_MAJOR 34
+#define MIN_D3_VERSION_MINOR 0
+#define MIN_D3_VERSION_PATCH 2
 
     enum UseDX12SharedHeapFlag
     {
@@ -435,6 +459,7 @@ private:
     typedef RS_ERROR rs_getFrameParametersFn(uint64_t schemaHash, /*Out*/void* outParameterData, uint64_t outParameterDataSize);  // returns the remote parameters for this frame.
     typedef RS_ERROR rs_getFrameImageDataFn(uint64_t schemaHash, /*Out*/ImageFrameData* outParameterData, uint64_t outParameterDataCount);  // returns the remote image data for this frame.
     typedef RS_ERROR rs_getFrameImageFn(int64_t imageId, /*InOut*/const SenderFrame* data); // fills in (data) with the remote image
+    typedef RS_ERROR rs_registerTextureParamsFn(); // processes texture parameter registrations, must be called from a render thread
     typedef RS_ERROR rs_getFrameTextFn(uint64_t schemaHash, uint32_t textParamIndex, /*Out*/const char** outTextPtr); // // returns the remote text data (pointer only valid until next rs_awaitFrameData)
     
     typedef RS_ERROR rs_getSkeletonLayoutFn(uint64_t schemaHash, uint64_t id, /*Out*/SkeletonLayout* layout, /*Out*/int* numJoints);
@@ -453,8 +478,11 @@ private:
 public:
     RENDERSTREAM_API bool isAvailable();
 
-    bool loadExplicit();
+    bool loadExplicit(FString& outError);
     bool unloadExplicit();
+
+    bool GetD3Version(int32& OutMajor, int32& OutMinor, int32& OutPatch) const;
+    RENDERSTREAM_API bool IsSchemaGenerationSupported() const;
 
     struct ScopedSchema
     {
@@ -499,10 +527,12 @@ public:
             schema.engineVersion = _strdup(TCHAR_TO_UTF8(ENGINE_VERSION_STRING));
             schema.pluginVersion = _strdup(RS_PLUGIN_VERSION);
             schema.info = _strdup(TCHAR_TO_UTF8(*GetDefault<UGeneralProjectSettings>()->Description));
+            schema.workingColourSpace = GetWorkingColourSpace();
             schema.channels.nChannels = 0;
             schema.channels.channels = nullptr;
             schema.scenes.nScenes = 0;
             schema.scenes.scenes = nullptr;
+            schema.defaultSceneIndex = -1;
         }
         ScopedSchema(const ScopedSchema&) = delete;
         ScopedSchema(ScopedSchema&& other)
@@ -566,6 +596,7 @@ public: // d3renderstream.h API, but loaded dynamically.
     rs_getFrameParametersFn* rs_getFrameParameters = nullptr;
     rs_getFrameImageDataFn* rs_getFrameImageData = nullptr;
     rs_getFrameImageFn* rs_getFrameImage2 = nullptr;
+    rs_registerTextureParamsFn* rs_registerTextureParams = nullptr;
     rs_getFrameTextFn* rs_getFrameText = nullptr;
     rs_getSkeletonLayoutFn* rs_getSkeletonLayout = nullptr;
     rs_getSkeletonJointNamesFn* rs_getSkeletonJointNames = nullptr;
@@ -580,6 +611,7 @@ public: // d3renderstream.h API, but loaded dynamically.
 private:
     bool m_loaded = false;
     void* m_dll = nullptr;
+    FString m_dllPath;
 };
 
 //template<typename Fn>
