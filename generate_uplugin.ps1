@@ -36,8 +36,8 @@ try {
         $GitBranch = & $GitExe rev-parse --short HEAD
     }
 
-    $GitTagNoChange= & $GitExe describe --tags --abbrev=0 HEAD
-    $GitTagShowChange = & $GitExe describe --tags HEAD
+    $GitTagNoChange= & $GitExe describe --tags --abbrev=0 HEAD 2>$null
+    $GitTagShowChange = & $GitExe describe --tags HEAD 2>$null
     if ($GitTagNoChange -eq $GitTagShowChange) {
         $GitTag = $GitTagNoChange
     }
