@@ -43,12 +43,10 @@ public class RenderStream : ModuleRules
                 "JsonUtilities", 
                 "DisplayCluster",
                 "DisplayClusterConfiguration",
+                "DisplayClusterShaders",
                 "HeadMountedDisplay",
                 "EngineSettings",
-                "AnimGraphRuntime",
-
-                // Part of the workaround for RSP-379
-                "MediaIOCore"
+                "AnimGraphRuntime"
             });
 
         PrivateIncludePaths.AddRange(
