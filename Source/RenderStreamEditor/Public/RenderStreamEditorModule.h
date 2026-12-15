@@ -2,7 +2,6 @@
 
 #include "Core.h"
 #include "Modules/ModuleInterface.h"
-#include "Framework/Commands/UICommandList.h"
 
 class ULevel;
 class UWorld;
@@ -31,9 +30,9 @@ private:
 
     // Delegates
     void OnBeginFrame();
-    void OnPostSaveWorldContext(UWorld* World, FObjectPostSaveContext context);
-    void OnPostSaveWorld(UWorld* World);
     void OnAssetsDeleted(const TArray<UClass*>& DeletedAssetClasses);
+    void OnPostSaveWorld(UWorld* World);
+    void OnPostSaveWorldContext(UWorld* World, FObjectPostSaveContext Context);
 
     void OnPostEngineInit();
 

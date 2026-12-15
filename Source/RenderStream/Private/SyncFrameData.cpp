@@ -33,7 +33,7 @@ bool FRenderStreamSyncFrameData::DeserializeFromString(const FString& Str)
     }
 
     EDisplayClusterNodeRole NodeRole = IDisplayCluster::Get().GetClusterMgr()->GetClusterRole();
-
+    
     if (NodeRole == EDisplayClusterNodeRole::Secondary)
     {
         TArray<uint8> TempBytes;

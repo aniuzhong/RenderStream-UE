@@ -51,7 +51,7 @@ public:
     UPROPERTY(EditAnywhere, Category = "ExposedParameter")
     uint32 NumElements = 0;
     UPROPERTY(EditAnywhere, Category = "ExposedParameter")
-    int32 DmxOffset = 0;
+    int32 DmxOffset;
     UPROPERTY(EditAnywhere, Category = "ExposedParameter")
     uint32 DmxType = 0;
 };

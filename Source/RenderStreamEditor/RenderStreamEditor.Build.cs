@@ -13,14 +13,14 @@ public class RenderStreamEditor : ModuleRules
             "InputCore"
         });
         PrivateDependencyModuleNames.AddRange (new string[] { 
-            "CoreUObject", 
-            "Engine", 
-            "EngineSettings", 
+            "CoreUObject",
+            "Engine",
+            "EngineSettings",
             "DeveloperToolSettings",
-            "UnrealEd", 
+            "UnrealEd",
             "RenderStream", 
+            "DisplayCluster",
             "AssetTools",
-            "DisplayCluster", 
             "Slate", 
             "SlateCore", 
             "EditorStyle", 

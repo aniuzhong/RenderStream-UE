@@ -28,58 +28,6 @@
 
 #include "HardwareInfo.h"
 
-static size_t SchemaParameterCount(const FProperty* Property, const AActor* Root)
-{
-    if (Property->IsA(FBoolProperty::StaticClass()) ||
-        Property->IsA(FByteProperty::StaticClass()) ||
-        Property->IsA(FIntProperty::StaticClass()) ||
-        Property->IsA(FDoubleProperty::StaticClass()) ||
-        Property->IsA(FFloatProperty::StaticClass()))
-    {
-        return 1;
-    }
-
-    if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
-    {
-        if (StructProperty->Struct == TBaseStructure<FVector>::Get())
-            return 3;
-        if (StructProperty->Struct == TBaseStructure<FColor>::Get() || StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
-            return 4;
-        if (StructProperty->Struct == TBaseStructure<FTransform>::Get())
-            return 1;
-        if (StructProperty->Struct == TBaseStructure<FRotator>::Get())
-            return 3;
-        return 0;
-    }
-
-    if (const FObjectProperty* ObjectProperty = CastField<const FObjectProperty>(Property))
-    {
-        const void* ObjectAddress = ObjectProperty->ContainerPtrToValuePtr<void>(Root);
-        return Cast<UTextureRenderTarget2D>(ObjectProperty->GetObjectPropertyValue(ObjectAddress)) ? 1 : 0;
-    }
-
-    if (const FSoftObjectProperty* SoftObjectProperty = CastField<const FSoftObjectProperty>(Property))
-    {
-        const void* SoftObjectAddress = SoftObjectProperty->ContainerPtrToValuePtr<void>(Root);
-        const FSoftObjectPath PropKey = SoftObjectProperty->GetPropertyValue(SoftObjectAddress).ToSoftObjectPath();
-        TSoftObjectPtr<USkeleton> Skeleton(PropKey);
-        return (Skeleton.IsValid() || Skeleton.IsPending()) ? 1 : 0;
-    }
-
-    if (Property->IsA(FTextProperty::StaticClass()))
-        return 1;
-
-    if (const FArrayProperty* ArrayProperty = CastField<const FArrayProperty>(Property))
-    {
-        if (!CastField<const FDoubleProperty>(ArrayProperty->Inner))
-            return 0;
-        FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayProperty->ContainerPtrToValuePtr<void>(Root));
-        return ArrayHelper.Num() > 0 ? 1 : 0;
-    }
-
-    return 0;
-}
-
 void RenderStreamSceneSelector::GetActorsInLevel(TArray<AActor*>& Actors, ULevel* Level) const
 {
     if (!Level)
@@ -275,6 +223,60 @@ static bool validateField(FString key_, FString undecoratedSuffix, RenderStreamL
     return true;
 }
 
+// Schema slots a property occupies. Must stay in step with ValidateParameters below and with
+// GenerateParameters in the editor module - all three walk GetProperties in the same order.
+static size_t SchemaParameterCount(const FProperty* Property, const AActor* Root)
+{
+    if (Property->IsA(FBoolProperty::StaticClass()) ||
+        Property->IsA(FByteProperty::StaticClass()) ||
+        Property->IsA(FIntProperty::StaticClass()) ||
+        Property->IsA(FDoubleProperty::StaticClass()) ||
+        Property->IsA(FFloatProperty::StaticClass()))
+    {
+        return 1;
+    }
+
+    if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
+    {
+        if (StructProperty->Struct == TBaseStructure<FVector>::Get())
+            return 3;
+        if (StructProperty->Struct == TBaseStructure<FColor>::Get() || StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
+            return 4;
+        if (StructProperty->Struct == TBaseStructure<FTransform>::Get())
+            return 1;
+        if (StructProperty->Struct == TBaseStructure<FRotator>::Get())
+            return 3;
+        return 0;
+    }
+
+    if (const FObjectProperty* ObjectProperty = CastField<const FObjectProperty>(Property))
+    {
+        const void* ObjectAddress = ObjectProperty->ContainerPtrToValuePtr<void>(Root);
+        return Cast<UTextureRenderTarget2D>(ObjectProperty->GetObjectPropertyValue(ObjectAddress)) ? 1 : 0;
+    }
+
+    if (const FSoftObjectProperty* SoftObjectProperty = CastField<const FSoftObjectProperty>(Property))
+    {
+        const void* SoftObjectAddress = SoftObjectProperty->ContainerPtrToValuePtr<void>(Root);
+        const FSoftObjectPath PropKey = SoftObjectProperty->GetPropertyValue(SoftObjectAddress).ToSoftObjectPath();
+        TSoftObjectPtr<USkeleton> Skeleton(PropKey);
+        return (Skeleton.IsValid() || Skeleton.IsPending()) ? 1 : 0;
+    }
+
+    if (Property->IsA(FTextProperty::StaticClass()))
+        return 1;
+
+    if (const FArrayProperty* ArrayProperty = CastField<const FArrayProperty>(Property))
+    {
+        if (!CastField<const FDoubleProperty>(ArrayProperty->Inner))
+            return 0;
+        FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayProperty->ContainerPtrToValuePtr<void>(Root));
+        return ArrayHelper.Num() > 0 ? 1 : 0;
+    }
+
+    return 0;
+}
+
 bool RenderStreamSceneSelector::ValidateParameters(const RenderStreamLink::RemoteParameters& sceneParameters, const TArray<AActor*>& Actors, bool ignoreParameterCount) const
 {
     size_t offset = 0;
@@ -325,6 +327,7 @@ bool RenderStreamSceneSelector::ValidateParameters(const RenderStreamLink::Remot
             m_colourConversionSettings.DisplayViewDirection = EOpenColorIOViewTransformDirection::Inverse;
         }
     }
+
 
     return true;
 }
@@ -506,9 +509,11 @@ size_t RenderStreamSceneSelector::ValidateParameters(const AActor* Root, RenderS
             UObject* o = ObjectProperty->GetObjectPropertyValue(ObjectAddress);
             if (UTextureRenderTarget2D* Texture = Cast<UTextureRenderTarget2D>(o))
             {
-                // Treat all incoming textures as linear colour space to ensure consistent
-                // behaviour. Without this, UE applies gamma 2.2 to integer format textures
-                // but treats floating-point formats as linear (RST-353).
+                // Treat all incoming textures are in linear colour space to
+                // ensure consistent behaviour.
+                // Without this, UE applies gamma 2.2 to textures with
+                // integer formats, but treats floating-point formats 
+                // as linear (RST-353).
                 Texture->SRGB = 0;
                 Texture->bForceLinearGamma = true;
                 UE_LOG(LogRenderStream, Log, TEXT("Exposed render texture property: %s"), *Name);
@@ -681,7 +686,9 @@ void RenderStreamSceneSelector::ApplyParameters(uint32_t sceneId, const TArray<A
     {
         if (!actor)
             continue; // it's convenient at the higher level to pass nulls if there's a pattern which can miss pieces
-        ApplyParameters(actor, params.hash, &paramsPtr, params.nParameters, floatValues, iFloat, &imageValuesPtr, imageValues.size(), textValues);
+        const size_t consumed = size_t(paramsPtr - params.parameters);
+        const size_t remaining = consumed < params.nParameters ? params.nParameters - consumed : 0;
+        ApplyParameters(actor, params.hash, &paramsPtr, remaining, floatValues, iFloat, &imageValuesPtr, imageValues.size(), textValues);
     }
 
     m_floatValuesLast = floatValues; // event parameters need to lookup previous values
@@ -916,9 +923,11 @@ void RenderStreamSceneSelector::ApplyParameters(AActor* Root, uint64_t specHash,
                     continue;
                 }
 
-                // Treat all incoming textures as linear colour space to ensure consistent
-                // behaviour. Without this, UE applies gamma 2.2 to integer format textures
-                // but treats floating-point formats as linear (RST-353).
+                // Treat all incoming textures are in linear colour space to
+                // ensure consistent behaviour.
+                // Without this, UE applies gamma 2.2 to textures with
+                // integer formats, but treats floating-point formats 
+                // as linear (RST-353).
                 Texture->SRGB = 0;
                 Texture->bForceLinearGamma = true;
 
@@ -940,7 +949,7 @@ void RenderStreamSceneSelector::ApplyParameters(AActor* Root, uint64_t specHash,
                 {
                     if (iImage >= m_texturesColourTransform.size())
                     {
-                        // Transient parent so these can survive map switching
+                        // Transient parent so these can survive amp switching
                         UTextureRenderTarget2D* texture = NewObject<UTextureRenderTarget2D>(GetTransientPackage());
                         texture->RenderTargetFormat = Texture->RenderTargetFormat;
                         texture->ClearColor = FLinearColor::Black;

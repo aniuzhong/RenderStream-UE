@@ -255,6 +255,7 @@ public:
         RS_PARAMETER_ARRAY,
         RS_PARAMETER_LAST= RS_PARAMETER_ARRAY
     };
+    static const char* ParamTypeToName(RemoteParameterType type);
 
     enum RemoteParameterDmxType
     {
@@ -262,7 +263,7 @@ public:
         RS_DMX_8,
         RS_DMX_16_BE,
     };
-
+    
     enum RSColourSpace
     {
         RS_COLOUR_SPACE_UNKNOWN,
@@ -276,8 +277,6 @@ public:
         RS_COLOUR_SPACE_P3DCI,
     };
     RENDERSTREAM_API static RSColourSpace GetWorkingColourSpace();
-
-    static const char* ParamTypeToName(RemoteParameterType type);
 
     typedef struct
     {
@@ -350,7 +349,7 @@ public:
         RSColourSpace workingColourSpace;
         Channels channels;
         Scenes scenes;
-
+        
         // Set to the persistent level's scene index in Streaming Levels mode; -1 for Maps/None.
         int32_t defaultSceneIndex;
     } Schema;

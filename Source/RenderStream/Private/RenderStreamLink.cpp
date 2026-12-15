@@ -107,13 +107,14 @@ bool RenderStreamLink::loadExplicit(FString& outError)
         return true;
 
 #ifdef WINDOWS
+    
+#if RS_UE_CUSTOM
     auto LogFatalIfNotInEditor = [](const FString& msg)
     {
         if (!GIsEditor)
             UE_LOG(LogRenderStream, Fatal, TEXT("RenderStream instance cannot launch, the app will exit to avoid other RenderStram errors during runtime. Reason: %s"), *msg);
     };
 
-#if RS_UE_CUSTOM
     // Customized version: load renderstream.dll from plugin directory
     TArray<FString> candidateDllPaths;
     if (TSharedPtr<IPlugin> RSPlugin = IPluginManager::Get().FindPlugin(TEXT("RenderStream-UE")); RSPlugin.IsValid())
@@ -264,6 +265,12 @@ bool RenderStreamLink::loadExplicit(FString& outError)
         UE_LOG(LogRenderStream, Error, TEXT("Failed to copy RenderStream DLLs"));
     }
 
+    auto LogFatalIfNotInEditor = [](const FString& msg)
+    {
+        if (!GIsEditor)
+            UE_LOG(LogRenderStream, Fatal, TEXT("RenderStream instance cannot launch, the app will exit to avoid other RenderStram errors during runtime. Reason: %s"), *msg);
+    };
+
     UE_LOG(LogRenderStream, Log, TEXT("Loading RenderStream dll at %s."), *m_dllPath);
     m_dll = LoadLibraryEx(*m_dllPath, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
     if (m_dll == nullptr)
@@ -274,6 +281,7 @@ bool RenderStreamLink::loadExplicit(FString& outError)
         LogFatalIfNotInEditor("RenderStream DLL could not be loaded.");
         return false;
     }
+
 #endif
 
     auto loadFn = [&](auto& fn, const auto& fnName)
@@ -295,6 +303,8 @@ bool RenderStreamLink::loadExplicit(FString& outError)
     if (!loadFn(FUNC, TEXT(#FUNC))) \
         return false;
 
+
+    
     LOAD_FN(rs_initialise);
     LOAD_FN(rs_initialiseGpGpuWithDX11Device);
     LOAD_FN(rs_initialiseGpGpuWithDX12DeviceAndQueue);
@@ -346,7 +356,9 @@ bool RenderStreamLink::loadExplicit(FString& outError)
 
     LOAD_FN(rs_releaseImage2);
 
+
     m_loaded = true;
+
 
 #endif
 
@@ -366,7 +378,6 @@ bool RenderStreamLink::unloadExplicit()
     m_dll = nullptr;
 #endif
     m_loaded = false;
-    m_dllPath.Empty();
     return m_dll == nullptr;
 }
 

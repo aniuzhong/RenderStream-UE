@@ -32,6 +32,7 @@
 
 #include "Runtime/Launch/Resources/Version.h"
 #include "GeneralProjectSettings.h"
+#include "Engine/RendererSettings.h"
 
 #include "RenderStream/Public/RenderStreamLink.h"
 #include <set>
@@ -211,7 +212,7 @@ void FRenderStreamEditorModule::DeleteCaches(const TArray<FAssetData>& InCachesT
         ObjectTools::ForceDeleteObjects(Objects, false);
 }
 
-void CreateFieldInternal(FRenderStreamExposedParameterEntry& parameter, FString group, FString displayName_, FString suffix, FString key_, FString undecoratedSuffix, RenderStreamParameterType type, float min = 0.f, float max = 255.f, float step = 1.f, FString defaultValue = "0", TArray<FString> options = {}, uint32 nElements = 1)
+void CreateFieldInternal(FRenderStreamExposedParameterEntry& parameter, FString group, FString displayName_, FString suffix, FString key_, FString undecoratedSuffix, RenderStreamParameterType type, float min = 0.f, float max = 255.f, float step = 1.f, FString defaultValue = "0", TArray<FString> options = {})
 {
     FString key = key_ + (undecoratedSuffix.IsEmpty() ? "" : "_" + undecoratedSuffix);
     FString displayName = displayName_ + (suffix.IsEmpty() ? "" : " " + suffix);
@@ -232,7 +233,6 @@ void CreateFieldInternal(FRenderStreamExposedParameterEntry& parameter, FString 
     parameter.Step = step;
     parameter.DefaultValue = defaultValue;
     parameter.Options = options;
-    parameter.NumElements = nElements;
     parameter.DmxOffset = -1; // Auto
     parameter.DmxType = 2; // Dmx16BigEndian
 }
@@ -260,7 +260,8 @@ void CreateField(FRenderStreamExposedParameterEntry& parameter, FString group, F
 void CreateField(FRenderStreamExposedParameterEntry& parameter, FString group, FString displayName_, FString suffix, FString key_, FString undecoratedSuffix, RenderStreamParameterType type, float min, float max, float step, float defaultValue, uint32 nElements)
 {
     check(type == RenderStreamParameterType::Array);
-    CreateFieldInternal(parameter, group, displayName_, suffix, key_, undecoratedSuffix, type, min, max, step, FString::SanitizeFloat(defaultValue), {}, nElements);
+    CreateFieldInternal(parameter, group, displayName_, suffix, key_, undecoratedSuffix, type, min, max, step, FString::SanitizeFloat(defaultValue));
+    parameter.NumElements = nElements;
 }
 
 
@@ -274,8 +275,7 @@ static void ConvertFields(RenderStreamLink::RemoteParameter* outputIterator, con
         parameter.displayName = _strdup(TCHAR_TO_UTF8(*entry.DisplayName));
         parameter.key = _strdup(TCHAR_TO_UTF8(*entry.Key));
         parameter.type = RenderStreamParameterTypeToLink(entry.Type);
-        if (parameter.type == RenderStreamLink::RS_PARAMETER_NUMBER ||
-            parameter.type == RenderStreamLink::RS_PARAMETER_ARRAY)
+        if (parameter.type == RenderStreamLink::RS_PARAMETER_NUMBER || parameter.type == RenderStreamLink::RS_PARAMETER_ARRAY)
         {
             parameter.defaults.number.min = entry.Min;
             parameter.defaults.number.max = entry.Max;
@@ -659,7 +659,7 @@ URenderStreamChannelCacheAsset* UpdateLevelChannelCache(ULevel* Level)
     // expose parameters/events on the Level Blueprint actor.
     if (!bFoundBlueprintActor)
         GenerateParameters(Cache->ExposedParams, Level->GetLevelScriptActor());
-
+    
     const URenderStreamSettings* settings = GetDefault<URenderStreamSettings>();
 
     // We can only know the sublevels of the persistent level.
@@ -953,7 +953,7 @@ void FRenderStreamEditorModule::GenerateAssetMetadata()
                     GenerateScene(LevelParams, *SceneParameters++, *Cache);
             }
 
-            // Scene 0 is the persistent level.
+            // Scene 0 is the persistent level
             Schema.schema.defaultSceneIndex = 0;
         }
         else
@@ -1006,10 +1006,14 @@ void FRenderStreamEditorModule::GenerateAssetMetadata()
     const FString fullSchemaJsonFileDir = FPaths::ProjectDir() + "rs_" + projectName + ".json";
     bool fileIsCheckedOut = false;
 
-    const FSourceControlState shemeSCState = SourceControlHelpers::QueryFileState(fullSchemaJsonFileDir);
-
-    if (SourceControlHelpers::IsEnabled() && FPaths::FileExists(fullSchemaJsonFileDir) && shemeSCState.bIsAdded)
-        fileIsCheckedOut = SourceControlHelpers::CheckOutFile(fullSchemaJsonFileDir);
+    // Only query revision control when it is actually enabled; QueryFileState logs an error
+    // otherwise (e.g. during a headless bake with no source control provider).
+    if (SourceControlHelpers::IsEnabled())
+    {
+        const FSourceControlState shemeSCState = SourceControlHelpers::QueryFileState(fullSchemaJsonFileDir);
+        if (FPaths::FileExists(fullSchemaJsonFileDir) && shemeSCState.bIsAdded)
+            fileIsCheckedOut = SourceControlHelpers::CheckOutFile(fullSchemaJsonFileDir);
+    }
 
     if (SourceControlHelpers::IsEnabled() && !fileIsCheckedOut)
         UE_LOG(LogRenderStreamEditor, Error, TEXT("Schema file failed to check out."));
@@ -1141,7 +1145,7 @@ private:
     bool m_valid = false;
 };
 
-// A package interrupted by a crash doesn't restore the settings
+// A package interrupted by a crash doesn't restore the settings 
 // An exact match means the file is ours and can be safely removed
 void FRenderStreamEditorModule::RemoveStaleShippingConfig()
 {
@@ -1241,7 +1245,7 @@ namespace RenderStreamPackaging
             LINE_TERMINATOR
             TEXT("IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, %s, \"%s\");") LINE_TERMINATOR,
             *ProjectName, *ProjectName, *ProjectName);
-
+        
         // Normally when generating the source files, the engine will also write the module as an entry in the .uproject file
         // However if we do this right before packaging, it fails because it tries to open the module dll which doesn't exist
         // If it was included then we would need to rebuild the project before packaging to ensure all the module dlls are accounted for
@@ -1461,9 +1465,9 @@ void FRenderStreamEditorModule::RestoreSaveCommandOverrides()
     OriginalSaveActions.Empty();
 }
 
-void FRenderStreamEditorModule::OnPostSaveWorldContext(UWorld* World, FObjectPostSaveContext context)
+void FRenderStreamEditorModule::OnPostSaveWorldContext(UWorld* World, FObjectPostSaveContext Context)
 {
-    if (context.SaveSucceeded())
+    if (Context.SaveSucceeded())
         DirtyAssetMetadata = true;
 }
 
