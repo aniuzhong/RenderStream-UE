@@ -2,6 +2,9 @@
 
 #include "RenderStreamLink.h"
 #include <vector>
+#include "Engine/TextureRenderTarget2D.h"
+#include "UObject/StrongObjectPtr.h"
+#include "OpenColorIOColorSpace.h"
 
 class UWorld;
 class AActor;
@@ -10,7 +13,7 @@ class AActor;
 class RENDERSTREAM_API RenderStreamSceneSelector
 {
 public:
-    virtual ~RenderStreamSceneSelector();
+    virtual ~RenderStreamSceneSelector() = default;
     void LoadSchemas(const UWorld& world);
     virtual void ApplyScene(const UWorld& world, uint32_t sceneId) = 0;
 
@@ -41,6 +44,8 @@ private:
     size_t ValidateParameters(const AActor* Root, RenderStreamLink::RemoteParameter* const parameters, size_t numParameters) const;
     void ApplyParameters(AActor* Root, uint64_t specHash, const RenderStreamLink::RemoteParameter** ppParams, const size_t nParams, const std::vector<float>& floatValues, size_t& iFloat, const RenderStreamLink::ImageFrameData** ppImageValues, const size_t nImageVals, size_t& nTextVals);
     void ApplySkeletalPose(uint64_t specHash, size_t iPose, const FString& ParamKey, RenderStreamLink::FAnimDataKey& PropKey);
+
+    void GetTextureParameter(const FString& toggle, const RenderStreamLink::ImageFrameData& frameData, size_t iImage, UTextureRenderTarget2D* Texture);
     
     TMap<uint64_t /*id*/, RenderStreamLink::FSkeletalLayout> m_skeletalLayoutCache;
 
@@ -52,4 +57,9 @@ private:
     std::vector<uint8_t> m_schemaMem;
     RenderStreamLink::ScopedSchema m_defaultSchema;
     std::vector<float> m_floatValuesLast;
+
+    // Intermediate targets for OCIO texture params; persist across map changes.
+    std::vector<TStrongObjectPtr<UTextureRenderTarget2D>> m_texturesColourTransform;
+    mutable FOpenColorIOColorConversionSettings m_colourConversionSettings;
+    mutable bool m_isColourConfigurationEnabled = false;
 };
