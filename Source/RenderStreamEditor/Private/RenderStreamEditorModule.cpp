@@ -39,6 +39,7 @@
 
 #include "FileHelpers.h"
 #include "GameMapsSettings.h"
+#include "Settings/ProjectPackagingSettings.h"
 
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -521,19 +522,15 @@ void FetchLevelCaches(
 void GenerateScene(
     TMap<FSoftObjectPath, URenderStreamChannelCacheAsset*> const& LevelParams,
     RenderStreamLink::RemoteParameters& SceneParameters,
-    const URenderStreamChannelCacheAsset* Cache,
-    const URenderStreamChannelCacheAsset* Persistent)
+    const URenderStreamChannelCacheAsset* Cache)
 {
     FString sceneName = Cache->GetName();
     SceneParameters.name = _strdup(TCHAR_TO_UTF8(*sceneName));
     SceneParameters.hash = 0;
 
     const URenderStreamSettings* settings = GetDefault<URenderStreamSettings>();
-    bool isStreamingLevelSceneSelector = settings->SceneSelector == ERenderStreamSceneSelector::StreamingLevels;
 
     TArray<const URenderStreamChannelCacheAsset*> Levels;
-    if (Persistent && isStreamingLevelSceneSelector) // add persistent level's parameters to sublevels for Streaming level only
-        Levels.Push(Persistent);
 
     bool needToFetchSublevels = settings->SceneSelector == ERenderStreamSceneSelector::None;
     FetchLevelCaches(LevelParams, Levels, Cache, needToFetchSublevels);
@@ -599,6 +596,11 @@ bool CheckOutLevelChannelCaches(TArray<ULevel*> Levels)
         UPackage* Package = Cache->GetPackage();
         Packages.Add(Package);
     }
+
+    // Headless (commandlet) has no Slate, so the checkout dialog can't be built. The cache
+    // assets are local project files; skip the prompt and let the save make them writable.
+    if (IsRunningCommandlet())
+        return true;
 
     TArray<UPackage*> checkedOutPackages;
     TArray<UPackage*> alreadyWriteablePackages;
@@ -761,9 +763,12 @@ TArray<ULevel*> BuildRequiredLevelsList()
         URenderStreamChannelCacheAsset* Cache;
         if (!TryGetCache(CacheFolder + Asset.GetFullName(), Cache)) {
             auto world = Cast<UWorld>(Asset.FastGetAsset(true));
-            if (world != nullptr && world->GetNumLevels() > 0)
+            // Use PersistentLevel (serialized) rather than GetLevel(0): the Levels array is
+            // transient and only populated once a world is initialized, so a world loaded
+            // headless (commandlet) has GetNumLevels() == 0 even though PersistentLevel is valid.
+            if (world != nullptr && world->PersistentLevel != nullptr)
             {
-                Levels.Add(world->GetLevel(0));
+                Levels.Add(world->PersistentLevel);
             }
             else
             {
@@ -820,6 +825,18 @@ void FRenderStreamEditorModule::RunValidation(const TArray<URenderStreamChannelC
 
 void FRenderStreamEditorModule::GenerateAssetMetadata()
 {
+    // Check the installed d3 version first.
+    if (!RenderStreamLink::instance().IsSchemaGenerationSupported())
+    {
+        const FString msg = FString::Printf(
+            TEXT("Cannot generate RenderStream schema: the installed d3 version is unsupported or could not be determined. Schema generation requires d3 r%d.%d.%d or newer."),
+            MIN_D3_VERSION_MAJOR, MIN_D3_VERSION_MINOR, MIN_D3_VERSION_PATCH);
+        UE_LOG(LogRenderStreamEditor, Error, TEXT("%s"), *msg);
+        if (GEngine)
+            GEngine->AddOnScreenDebugMessage(-1, 20.f, FColor::Red, msg);
+        return;
+    }
+
     if (!RenderStreamLink::instance().isAvailable())
     {
         UE_LOG(LogRenderStreamEditor, Warning, TEXT("RenderStreamLink unavailable, skipped GenerateAssetMetadata"));
@@ -896,7 +913,7 @@ void FRenderStreamEditorModule::GenerateAssetMetadata()
             Schema.schema.scenes.scenes = static_cast<RenderStreamLink::RemoteParameters*>(
                 malloc(Schema.schema.scenes.nScenes * sizeof(RenderStreamLink::RemoteParameters)));
             RenderStreamLink::RemoteParameters* SceneParameters = Schema.schema.scenes.scenes;
-            GenerateScene(LevelParams, *SceneParameters++, MainMap, nullptr);
+            GenerateScene(LevelParams, *SceneParameters++, MainMap);
         }
         else
         {
@@ -917,12 +934,12 @@ void FRenderStreamEditorModule::GenerateAssetMetadata()
                 malloc(Schema.schema.scenes.nScenes * sizeof(RenderStreamLink::RemoteParameters)));
             RenderStreamLink::RemoteParameters* SceneParameters = Schema.schema.scenes.scenes;
 
-            GenerateScene(LevelParams, *SceneParameters++, MainMap, nullptr);
+            GenerateScene(LevelParams, *SceneParameters++, MainMap);
             for (FSoftObjectPath Path : MainMap->SubLevels)
             {
                 URenderStreamChannelCacheAsset** Cache = LevelParams.Find(Path);
                 if (Cache != nullptr)
-                    GenerateScene(LevelParams, *SceneParameters++, *Cache, MainMap);
+                    GenerateScene(LevelParams, *SceneParameters++, *Cache);
             }
 
             // Scene 0 is the persistent level.
@@ -939,25 +956,35 @@ void FRenderStreamEditorModule::GenerateAssetMetadata()
 
     case ERenderStreamSceneSelector::Maps:
     {
-        TMap<const URenderStreamChannelCacheAsset*, const URenderStreamChannelCacheAsset*> LevelParents;
-        for (const URenderStreamChannelCacheAsset* Cache : ChannelCaches)
+        // If the project's packaging settings specify an explicit list of maps to include in the
+        // packaged build, only save those maps to the schema. Otherwise save every map we cached.
+        const UProjectPackagingSettings* PackagingSettings = GetDefault<UProjectPackagingSettings>();
+        const bool bUseExplicitMapList = PackagingSettings && PackagingSettings->MapsToCook.Num() > 0;
+
+        TSet<FString> PackagedMaps;
+        if (bUseExplicitMapList)
         {
-            for (FSoftObjectPath Path : Cache->SubLevels)
-            {
-                URenderStreamChannelCacheAsset** Parent = LevelParams.Find(Path);
-                if (Parent != nullptr)
-                    LevelParents.Add(*Parent, Cache);
-            }
+            for (const FFilePath& Map : PackagingSettings->MapsToCook)
+                PackagedMaps.Add(Map.FilePath);
         }
 
-        Schema.schema.scenes.nScenes = ChannelCaches.Num();
+        TArray<const URenderStreamChannelCacheAsset*> MapsToSave;
+        for (const URenderStreamChannelCacheAsset* Cache : ChannelCaches)
+        {
+            if (!bUseExplicitMapList || PackagedMaps.Contains(Cache->Level.GetLongPackageName()))
+                MapsToSave.Add(Cache);
+        }
+
+        if (bUseExplicitMapList)
+            UE_LOG(LogRenderStreamEditor, Log, TEXT("Saving %d of %d maps to the schema, filtered by the packaging settings map list."), MapsToSave.Num(), ChannelCaches.Num());
+
+        Schema.schema.scenes.nScenes = MapsToSave.Num();
         Schema.schema.scenes.scenes = static_cast<RenderStreamLink::RemoteParameters*>(malloc(Schema.schema.scenes.nScenes * sizeof(RenderStreamLink::RemoteParameters)));
         RenderStreamLink::RemoteParameters* SceneParameters = Schema.schema.scenes.scenes;
 
-        for (const URenderStreamChannelCacheAsset* Cache : ChannelCaches)
+        for (const URenderStreamChannelCacheAsset* Cache : MapsToSave)
         {
-            const URenderStreamChannelCacheAsset** Entry = LevelParents.Find(Cache);
-            GenerateScene(LevelParams, *SceneParameters++, Cache, Entry != nullptr ? *Entry : nullptr);
+            GenerateScene(LevelParams, *SceneParameters++, Cache);
         }
 
         break;

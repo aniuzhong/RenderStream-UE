@@ -16,6 +16,7 @@ public class RenderStreamEditor : ModuleRules
             "CoreUObject", 
             "Engine", 
             "EngineSettings", 
+            "DeveloperToolSettings",
             "UnrealEd", 
             "RenderStream", 
             "DisplayCluster", 
