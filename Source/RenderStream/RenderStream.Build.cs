@@ -67,6 +67,28 @@ public class RenderStream : ModuleRules
         AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
         AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
         AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
+
+        // Customized version loads renderstream.dll and its Nova NDI runtime from
+        // the plugin directory. Stage them with packaged builds so the loader finds
+        // them under Plugins/RenderStream-UE/Binaries/Win64 at runtime.
+        if (Target.Platform == UnrealTargetPlatform.Win64)
+        {
+            string PluginBinaries = Path.Combine(PluginDirectory, "Binaries", "Win64");
+            foreach (string FileName in new string[] { "renderstream.dll", "Processing.NDI.Lib.x64.dll" })
+            {
+                if (File.Exists(Path.Combine(PluginBinaries, FileName)))
+                    RuntimeDependencies.Add("$(PluginDir)/Binaries/Win64/" + FileName, StagedFileType.NonUFS);
+            }
+
+            string NovaNDIDir = Path.Combine(PluginBinaries, "NovaNDISenderCore");
+            if (Directory.Exists(NovaNDIDir))
+            {
+                foreach (string FilePath in Directory.GetFiles(NovaNDIDir))
+                {
+                    RuntimeDependencies.Add("$(PluginDir)/Binaries/Win64/NovaNDISenderCore/" + Path.GetFileName(FilePath), StagedFileType.NonUFS);
+                }
+            }
+        }
         //AddEngineThirdPartyPrivateStaticDependencies(Target, "NVAPI");
         //AddEngineThirdPartyPrivateStaticDependencies(Target, "AMD_AGS");
         //AddEngineThirdPartyPrivateStaticDependencies(Target, "NVAftermath");

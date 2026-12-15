@@ -17,9 +17,9 @@ public:
     virtual void StartupModule() override;
     virtual void ShutdownModule() override;
 
-    void GenerateAssetMetadata();
+    RENDERSTREAMEDITOR_API void GenerateAssetMetadata();
 
-    void RunPackageAndCopy();
+    void RunPackageAndCopy(const TCHAR* BuildConfiguration);
     void RegisterToolBarButton();
     void RegisterSaveCommandOverrides();
     void RestoreSaveCommandOverrides();
@@ -47,6 +47,9 @@ private:
     void RunValidation(const TArray<URenderStreamChannelCacheAsset*> Caches);
 
     FString GetSelectedOutputFolder();
+
+    FString ShippingConfigPath() const;
+    void RemoveStaleShippingConfig();
 
     TWeakObjectPtr<UWorld> GameWorld;
     bool DirtyAssetMetadata = false;
