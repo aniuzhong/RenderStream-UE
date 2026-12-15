@@ -39,7 +39,7 @@ if (Test-Path $zip_path) {
 
 $Uplugin = Get-Content $plugin_path | ConvertFrom-Json
 
-$launch_command = "$($build_tool) BuildPlugin -Plugin=""$($plugin_path)"" -Package=""$($out_path)"" -CreateSubFolder -VS2019"
+$launch_command = "$($build_tool) BuildPlugin -Plugin=""$($plugin_path)"" -Package=""$($out_path)"""
 Write-Host "Packaging Unreal plugin"
 Write-Host "$launch_command" 
 
