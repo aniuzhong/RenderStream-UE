@@ -19,6 +19,7 @@ public class RenderStreamEditor : ModuleRules
             "DeveloperToolSettings",
             "UnrealEd", 
             "RenderStream", 
+            "AssetTools",
             "DisplayCluster", 
             "Slate", 
             "SlateCore", 

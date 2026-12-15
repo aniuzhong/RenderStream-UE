@@ -6,6 +6,7 @@
 #include "RenderStream.h"
 #include "RenderStreamHelper.h"
 #include "RenderStreamSettings.h"
+#include "RenderStreamBlueprint.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/LevelScriptActor.h"
 #include "RenderStreamSettings.h"
@@ -81,9 +82,25 @@ void RenderStreamSceneSelector::GetAllLevels(TArray<AActor*>& Actors, ULevel * L
 {
     if (Level)
     {
-        auto Actor = static_cast<AActor*>(Level->GetLevelScriptActor());
-        if (Actor && !Actors.Contains(Actor))
-            Actors.Push(Actor);
+        bool bFoundBlueprintActor = false;
+        for (AActor* Actor : Level->Actors)
+        {
+            if (Actor && Actor->IsA<ARenderStreamBlueprint>())
+            {
+                if (!Actors.Contains(Actor))
+                    Actors.Push(Actor);
+                bFoundBlueprintActor = true;
+            }
+        }
+
+        // Backwards compatibility: levels authored before RenderStream Blueprints
+        // expose parameters/events on the Level Blueprint actor.
+        if (!bFoundBlueprintActor)
+        {
+            auto Actor = static_cast<AActor*>(Level->GetLevelScriptActor());
+            if (Actor && !Actors.Contains(Actor))
+                Actors.Push(Actor);
+        }
 
         if (Level->IsPersistentLevel())
         {
